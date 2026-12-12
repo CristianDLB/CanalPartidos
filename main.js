@@ -1,6 +1,7 @@
 document.addEventListener("DOMContentLoaded", () => {
     const EXTENSION_ID = "opmeopcambhfimffbomjgemehjkbbmji";
     const STORAGE_KEY_RESULTS_OPEN = "canalPartidos_resultadosOpen_v1";
+    const STORAGE_KEY_DRAG_ENABLED = "canalPartidos_dragEnabled_v1";
 
     let currentStreamUrl = "";
     let hlsInstance = null;
@@ -8,9 +9,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const btnReload = document.getElementById("btnReload");
     const reloadIcon = document.getElementById("reloadIcon");
     const btnResultados = document.getElementById("btnResultados");
+    const btnToggleDrag = document.getElementById("btnToggleDrag");
     const btnCustomUrlNav = document.getElementById("btnCustomUrlNav");
 
     const resultadosPanel = document.getElementById("resultadosPanel");
+    const panelResizer = document.getElementById("panelResizer");
     const streamContainer = document.getElementById("streamContainer");
 
     const urlModal = document.getElementById("urlModal");
@@ -125,11 +128,73 @@ document.addEventListener("DOMContentLoaded", () => {
         reloadIcon.classList.remove("spin-360");
     });
 
-    // 2. MOSTRAR / OCULTAR RESULTADOS (Mantiene el iframe intacto y reajusta el reproductor)
+    // 2. MOSTRAR / OCULTAR RESULTADOS, BOTÓN VERDE/BLANCO Y DIVISOR ARRASTRABLE (MÁX. 60 PX A LA IZQUIERDA)
+    const MAX_LEFT_DRAG_PX = 60;
+    let isDragEnabled = false;
+    let basePanelWidth = 0;
+    let baseMobileWidth = 0;
+    let currentLeftOffset = 0;
+
+    function resetPanelSizes() {
+        currentLeftOffset = 0;
+        resultadosPanel.style.width = "";
+        const mobileFrame = resultadosPanel.querySelector(".mobile-frame");
+        if (mobileFrame) {
+            mobileFrame.style.width = "";
+            mobileFrame.style.maxWidth = "";
+        }
+    }
+
+    function syncDragButtonUI() {
+        if (btnToggleDrag) {
+            btnToggleDrag.classList.toggle("is-enabled", isDragEnabled);
+            btnToggleDrag.classList.toggle("is-disabled", !isDragEnabled);
+
+            const label = btnToggleDrag.querySelector("span");
+            if (label) {
+                label.textContent = isDragEnabled ? "ON" : "OFF";
+            }
+
+            btnToggleDrag.title = isDragEnabled
+                ? `Arrastre Habilitado (Máx. ${MAX_LEFT_DRAG_PX} px)`
+                : "Arrastre Deshabilitado";
+        }
+
+        if (panelResizer) {
+            panelResizer.classList.toggle("is-locked", !isDragEnabled);
+            panelResizer.title = isDragEnabled
+                ? `Arrastrar hacia la izquierda (Máx. ${MAX_LEFT_DRAG_PX} px)`
+                : "Arrastre Deshabilitado";
+        }
+    }
+
+    function syncResizerVisibility() {
+        const isOpen = !resultadosPanel.classList.contains("hidden");
+        if (panelResizer) {
+            panelResizer.classList.toggle("hidden", !isOpen);
+        }
+        if (!isOpen) {
+            resetPanelSizes();
+        }
+    }
+
+    btnToggleDrag?.addEventListener("click", () => {
+        isDragEnabled = !isDragEnabled;
+        safeSet(STORAGE_KEY_DRAG_ENABLED, isDragEnabled ? "1" : "0");
+
+        if (!isDragEnabled) {
+            resetPanelSizes();
+            requestAnimationFrame(syncPlayerViewport);
+        }
+
+        syncDragButtonUI();
+    });
+
     btnResultados.addEventListener("click", () => {
         resultadosPanel.classList.toggle("hidden");
         const isOpen = !resultadosPanel.classList.contains("hidden");
         safeSet(STORAGE_KEY_RESULTS_OPEN, isOpen ? "1" : "0");
+        syncResizerVisibility();
 
         requestAnimationFrame(() => {
             syncPlayerViewport();
@@ -139,6 +204,76 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (safeGet(STORAGE_KEY_RESULTS_OPEN) === "1") {
         resultadosPanel.classList.remove("hidden");
+    }
+    syncDragButtonUI();
+    syncResizerVisibility();
+
+    if (panelResizer && resultadosPanel) {
+        let isDragging = false;
+        let startX = 0;
+        let startOffset = 0;
+
+        panelResizer.addEventListener("mousedown", (e) => {
+            if (!isDragEnabled || e.button !== 0 || window.innerWidth <= 900) return;
+            e.preventDefault();
+
+            if (currentLeftOffset === 0) {
+                basePanelWidth = resultadosPanel.getBoundingClientRect().width;
+                const mobileFrame = resultadosPanel.querySelector(".mobile-frame");
+                baseMobileWidth = mobileFrame ? mobileFrame.getBoundingClientRect().width : 0;
+            }
+
+            isDragging = true;
+            startX = e.clientX;
+            startOffset = currentLeftOffset;
+
+            panelResizer.classList.add("is-dragging");
+            document.body.classList.add("is-resizing-panel");
+        });
+
+        window.addEventListener("mousemove", (e) => {
+            if (!isDragging || !isDragEnabled) return;
+
+            const deltaLeft = startX - e.clientX;
+            const nextOffset = Math.min(
+                MAX_LEFT_DRAG_PX,
+                Math.max(0, startOffset + deltaLeft)
+            );
+
+            if (nextOffset !== currentLeftOffset) {
+                currentLeftOffset = nextOffset;
+                resultadosPanel.style.width = `${basePanelWidth + currentLeftOffset}px`;
+
+                const mobileFrame = resultadosPanel.querySelector(".mobile-frame");
+                if (mobileFrame && baseMobileWidth > 0) {
+                    const nextMobileWidth = baseMobileWidth + currentLeftOffset;
+                    mobileFrame.style.maxWidth = `${nextMobileWidth}px`;
+                    mobileFrame.style.width = `${nextMobileWidth}px`;
+                }
+
+                requestAnimationFrame(syncPlayerViewport);
+            }
+        });
+
+        window.addEventListener("mouseup", () => {
+            if (!isDragging) return;
+            isDragging = false;
+            panelResizer.classList.remove("is-dragging");
+            document.body.classList.remove("is-resizing-panel");
+            requestAnimationFrame(syncPlayerViewport);
+        });
+
+        panelResizer.addEventListener("dblclick", () => {
+            if (!isDragEnabled) return;
+            resetPanelSizes();
+            requestAnimationFrame(syncPlayerViewport);
+        });
+
+        window.addEventListener("resize", () => {
+            if (!isDragging && currentLeftOffset === 0) {
+                resetPanelSizes();
+            }
+        });
     }
 
     // 3. MODAL DE URL PERSONALIZADA

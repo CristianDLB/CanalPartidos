@@ -4,9 +4,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Canal Partidos</title>
+    <title>Partidos Live</title>
 
-    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="icon" type="image/png" href="logocp.png">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -29,8 +29,8 @@
 
     <header class="navbar">
         <div class="nav-brand">
-            <img src="logo.png?v=1" alt="Logo Multi Cams" class="nav-logo">
-            <span class="nav-title">Canal Partidos</span>
+            <img src="logocp.png?v=1" alt="Logo Multi Cams" class="nav-logo">
+            <span class="nav-title">Partidos Live</span>
         </div>
 
         <div class="clock-wrapper">
@@ -42,6 +42,11 @@
         </div>
 
         <div class="nav-actions">
+            <button id="btnToggleDrag" class="drag-toggle is-disabled" title="Arrastre deshabilitado">
+                <i class="fa-solid fa-arrows-left-right"></i>
+                <span>OFF</span>
+            </button>
+
             <button id="btnReload" class="nav-btn" title="Recargar Reproductor">
                 <i id="reloadIcon" class="fa-solid fa-rotate-right"></i>
                 <span>Recargar</span>
@@ -78,6 +83,8 @@
                 </div>
             </div>
         </section>
+
+        <div class="panel-resizer hidden" id="panelResizer" title="Arrastre deshabilitado"></div>
 
         <aside class="fixture-panel hidden" id="resultadosPanel">
             <div class="fixture-body">
