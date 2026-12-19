@@ -15,9 +15,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const resultadosPanel = document.getElementById("resultadosPanel");
     const panelResizer = document.getElementById("panelResizer");
     const streamContainer = document.getElementById("streamContainer");
+    const viewerSection = document.getElementById("viewer");
 
     const urlModal = document.getElementById("urlModal");
     const customUrlInput = document.getElementById("customUrlInput");
+    const copyInputBtn = document.getElementById("copyInputBtn");
     const clearInputBtn = document.getElementById("clearInputBtn");
     const cancelModalBtn = document.getElementById("cancelModal");
     const acceptModalBtn = document.getElementById("acceptModal");
@@ -25,6 +27,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const liveClockElement = document.getElementById("liveClock");
     const clockZoneElement = document.getElementById("clockZone");
+
+    let copyResetTimer = null;
 
     function safeGet(key) {
         try {
@@ -67,7 +71,7 @@ document.addEventListener("DOMContentLoaded", () => {
         };
     }
 
-    /* Sincroniza dimensiones exactas del reproductor (extensión o enlace) ante cualquier cambio */
+    /* Sincroniza dimensiones del reproductor respetando el ocultado de la barra de la extensión */
     function syncPlayerViewport() {
         const wrapper = streamContainer.querySelector(".iframe-wrapper");
         const mediaEl = wrapper ? wrapper.querySelector("iframe, video") : null;
@@ -75,7 +79,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const rect = streamContainer.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
-            mediaEl.style.width = `${Math.floor(rect.width)}px`;
+            const isIframe = mediaEl.tagName === "IFRAME";
+            const isActive = streamContainer.matches(":hover") || streamContainer.classList.contains("is-scroll-active");
+            const hideExtensionBar = isIframe && !isActive;
+
+            mediaEl.style.width = hideExtensionBar
+                ? `${Math.floor(rect.width) + 18}px`
+                : `${Math.floor(rect.width)}px`;
+            mediaEl.style.marginRight = hideExtensionBar ? "-18px" : "0px";
             mediaEl.style.height = `${Math.floor(rect.height)}px`;
         }
 
@@ -128,8 +139,8 @@ document.addEventListener("DOMContentLoaded", () => {
         reloadIcon.classList.remove("spin-360");
     });
 
-    // 2. MOSTRAR / OCULTAR RESULTADOS, BOTÓN VERDE/BLANCO Y DIVISOR ARRASTRABLE (MÁX. 60 PX A LA IZQUIERDA)
-    const MAX_LEFT_DRAG_PX = 60;
+    // 2. MOSTRAR / OCULTAR RESULTADOS, BOTÓN VERDE/BLANCO Y DIVISOR ARRASTRABLE (MÁX. 150 PX A LA IZQUIERDA)
+    const MAX_LEFT_DRAG_PX = 150;
     let isDragEnabled = false;
     let basePanelWidth = 0;
     let baseMobileWidth = 0;
@@ -276,14 +287,36 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    // 3. MODAL DE URL PERSONALIZADA
+    // 3. MODAL DE URL PERSONALIZADA + BOTÓN COPIAR / COPIADO
+    function resetCopyButtonState() {
+        if (!copyInputBtn) return;
+        clearTimeout(copyResetTimer);
+        copyInputBtn.classList.remove("is-copied");
+        copyInputBtn.title = "Copiar enlace";
+        const icon = copyInputBtn.querySelector("i");
+        if (icon) {
+            icon.className = "fa-regular fa-copy";
+        }
+    }
+
+    function syncCopyButtonState() {
+        if (!copyInputBtn || !customUrlInput) return;
+        const hasLink = customUrlInput.value.trim().length > 0;
+        copyInputBtn.disabled = !hasLink;
+        if (!hasLink) {
+            resetCopyButtonState();
+        }
+    }
+
     function openUrlModal() {
         customUrlInput.value = currentStreamUrl;
+        syncCopyButtonState();
         urlModal.classList.remove("hidden");
         customUrlInput.focus();
     }
 
     function closeUrlModal() {
+        resetCopyButtonState();
         urlModal.classList.add("hidden");
     }
 
@@ -291,8 +324,38 @@ document.addEventListener("DOMContentLoaded", () => {
     cancelModalBtn.addEventListener("click", closeUrlModal);
     closeModalX.addEventListener("click", closeUrlModal);
 
+    customUrlInput.addEventListener("input", syncCopyButtonState);
+
+    copyInputBtn?.addEventListener("click", async () => {
+        const textToCopy = customUrlInput.value.trim();
+        if (!textToCopy) return;
+
+        let copied = false;
+        try {
+            await navigator.clipboard.writeText(textToCopy);
+            copied = true;
+        } catch {
+            customUrlInput.select();
+            try {
+                copied = document.execCommand("copy");
+            } catch {}
+        }
+
+        if (copied) {
+            copyInputBtn.classList.add("is-copied");
+            copyInputBtn.title = "Copiado";
+            const icon = copyInputBtn.querySelector("i");
+            if (icon) {
+                icon.className = "fa-solid fa-check";
+            }
+            clearTimeout(copyResetTimer);
+            copyResetTimer = setTimeout(resetCopyButtonState, 1500);
+        }
+    });
+
     clearInputBtn.addEventListener("click", () => {
         customUrlInput.value = "";
+        syncCopyButtonState();
         customUrlInput.focus();
     });
 
@@ -387,6 +450,74 @@ document.addEventListener("DOMContentLoaded", () => {
             </div>
         `;
     }
+
+    // 4. AUTO-OCULTAR BARRA AL DEJAR DE INTERACTUAR (REPRODUCTOR/EXTENSIÓN Y 365SCORES)
+    function initScrollbarAutoHide() {
+        const IDLE_MS = 1500;
+        const LEAVE_GRACE_MS = 280;
+        const targets = [
+            viewerSection,
+            streamContainer,
+            resultadosPanel,
+            resultadosPanel?.querySelector(".fixture-body"),
+            resultadosPanel?.querySelector(".mobile-frame")
+        ].filter(Boolean);
+
+        const timers = new WeakMap();
+
+        function bumpActivity(el) {
+            if (!el) return;
+            el.classList.add("is-scroll-active");
+            const prev = timers.get(el);
+            if (prev) clearTimeout(prev);
+            const next = setTimeout(() => {
+                if (!el.matches(":hover")) {
+                    el.classList.remove("is-scroll-active");
+                }
+                if (el === streamContainer) {
+                    requestAnimationFrame(syncPlayerViewport);
+                }
+            }, IDLE_MS);
+            timers.set(el, next);
+            if (el === streamContainer) {
+                requestAnimationFrame(syncPlayerViewport);
+            }
+        }
+
+        targets.forEach((el) => {
+            el.addEventListener("pointermove", () => bumpActivity(el), { passive: true });
+            el.addEventListener("pointerdown", () => bumpActivity(el), { passive: true });
+            el.addEventListener("wheel", () => bumpActivity(el), { passive: true });
+            el.addEventListener("scroll", () => bumpActivity(el), { passive: true });
+            el.addEventListener("mouseleave", () => {
+                const prev = timers.get(el);
+                if (prev) clearTimeout(prev);
+                const next = setTimeout(() => {
+                    if (!el.matches(":hover")) {
+                        el.classList.remove("is-scroll-active");
+                    }
+                    if (el === streamContainer) {
+                        requestAnimationFrame(syncPlayerViewport);
+                    }
+                }, LEAVE_GRACE_MS);
+                timers.set(el, next);
+            });
+        });
+
+        window.addEventListener("blur", () => {
+            const active = document.activeElement;
+            if (active && active.tagName === "IFRAME") {
+                const host = active.closest("#resultadosPanel") ? resultadosPanel : viewerSection;
+                bumpActivity(host);
+                bumpActivity(active.parentElement);
+                if (active.closest("#streamContainer")) {
+                    bumpActivity(streamContainer);
+                }
+            }
+        });
+    }
+
+    initScrollbarAutoHide();
 
     // RELOJ EN TIEMPO REAL CON LUXON
     function initLiveClock() {

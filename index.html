@@ -107,7 +107,14 @@
 
             <div class="input-wrapper">
                 <input type="text" id="customUrlInput" placeholder="https://ejemplo.com/stream">
-                <button id="clearInputBtn" class="clear-input-btn" title="Limpiar texto"><i class="fa-solid fa-trash-can"></i></button>
+                <div class="input-actions">
+                    <button type="button" id="copyInputBtn" class="copy-input-btn" title="Copiar enlace" disabled>
+                        <i class="fa-regular fa-copy"></i>
+                    </button>
+                    <button type="button" id="clearInputBtn" class="clear-input-btn" title="Limpiar texto">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </div>
             </div>
 
             <div class="modal-buttons">
