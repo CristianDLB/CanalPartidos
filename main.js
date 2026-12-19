@@ -451,10 +451,9 @@ document.addEventListener("DOMContentLoaded", () => {
         `;
     }
 
-    // 4. AUTO-OCULTAR BARRA AL DEJAR DE INTERACTUAR (REPRODUCTOR/EXTENSIÓN Y 365SCORES)
+    // 4. AUTO-OCULTAR A LOS 3 SEGUNDOS DE INACTIVIDAD (REPRODUCTOR/EXTENSIÓN Y 365SCORES)
     function initScrollbarAutoHide() {
-        const IDLE_MS = 1500;
-        const LEAVE_GRACE_MS = 280;
+        const IDLE_MS = 3000;
         const targets = [
             viewerSection,
             streamContainer,
@@ -499,7 +498,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     if (el === streamContainer) {
                         requestAnimationFrame(syncPlayerViewport);
                     }
-                }, LEAVE_GRACE_MS);
+                }, IDLE_MS);
                 timers.set(el, next);
             });
         });
