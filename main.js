@@ -1,5 +1,6 @@
 document.addEventListener("DOMContentLoaded", () => {
     const EXTENSION_ID = "opmeopcambhfimffbomjgemehjkbbmji";
+    const EXTENSION_PLAYER_PREFIX = `chrome-extension://${EXTENSION_ID}/pages/player.html#`;
     const STORAGE_KEY_RESULTS_OPEN = "canalPartidos_resultadosOpen_v1";
     const STORAGE_KEY_DRAG_ENABLED = "canalPartidos_dragEnabled_v1";
 
@@ -51,12 +52,31 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    /* Mejora del manejo de la extensión: evita doble prefijo, normaliza espacios y protege '#' internos */
+    function buildExtensionPlayerUrl(rawUrl) {
+        const trimmed = rawUrl.trim();
+        if (trimmed.startsWith(EXTENSION_PLAYER_PREFIX)) {
+            return trimmed;
+        }
+        const safeHashTarget = trimmed.replace(/#/g, "%23");
+        return `${EXTENSION_PLAYER_PREFIX}${safeHashTarget}`;
+    }
+
+    function isExtensionStreamUrl(url) {
+        const trimmed = url.trim();
+        return (
+            trimmed.startsWith(`chrome-extension://${EXTENSION_ID}/`) ||
+            /\.(m3u8|mpd)(\?|#|$)/i.test(trimmed) ||
+            trimmed.includes(".m3u8")
+        );
+    }
+
     function resolveStreamTarget(url) {
         const trimmed = url.trim();
-        if (/\.(m3u8|mpd)(\?|#|$)/i.test(trimmed)) {
+        if (isExtensionStreamUrl(trimmed)) {
             return {
                 mode: "extension",
-                src: `chrome-extension://${EXTENSION_ID}/pages/player.html#${trimmed}`
+                src: buildExtensionPlayerUrl(trimmed)
             };
         }
         if (/\.(mp4|webm|ogg)(\?|#|$)/i.test(trimmed)) {
@@ -124,7 +144,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const iframe = streamContainer.querySelector("iframe");
         if (iframe) {
-            const currentSrc = iframe.src;
+            const target = resolveStreamTarget(currentStreamUrl);
+            const currentSrc = target.mode === "extension" ? target.src : iframe.src;
             iframe.src = "about:blank";
             setTimeout(() => {
                 if (iframe.isConnected) {
@@ -378,8 +399,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function loadStream(url) {
         destroyHls();
-        currentStreamUrl = url;
-        const target = resolveStreamTarget(url);
+        currentStreamUrl = url.trim();
+        const target = resolveStreamTarget(currentStreamUrl);
 
         if (target.mode === "video") {
             streamContainer.innerHTML = `
@@ -395,9 +416,9 @@ document.addEventListener("DOMContentLoaded", () => {
             bindCloseStream();
 
             const video = document.getElementById("streamVideo");
-            if (/\.m3u8(\?|#|$)/i.test(url) && window.Hls && window.Hls.isSupported()) {
+            if (/\.m3u8(\?|#|$)/i.test(currentStreamUrl) && window.Hls && window.Hls.isSupported()) {
                 hlsInstance = new window.Hls();
-                hlsInstance.loadSource(url);
+                hlsInstance.loadSource(currentStreamUrl);
                 hlsInstance.attachMedia(video);
                 hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
                     video.play().catch(() => {});
@@ -415,7 +436,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 </div>
                 <div class="iframe-wrapper">
                     <iframe
-                        src="${target.src}"
                         allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
                         allowfullscreen>
                     </iframe>
@@ -425,6 +445,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const iframe = streamContainer.querySelector("iframe");
             if (iframe) {
+                iframe.dataset.playerMode = target.mode;
+                iframe.src = target.src;
                 iframe.addEventListener("load", () => {
                     syncPlayerViewport();
                     setTimeout(syncPlayerViewport, 150);
